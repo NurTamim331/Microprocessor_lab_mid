@@ -1,0 +1,2 @@
+esp32 and OLED screen: https://fernaldifz.medium.com/embedded-system-project-5-oled-display-with-esp32-eba09bf64fe1
+esp32 and sonar sensor: https://randomnerdtutorials.com/esp32-hc-sr04-ultrasonic-arduino/ 
