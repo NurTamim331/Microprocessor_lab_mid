@@ -87,9 +87,67 @@ A breadboard lets you connect wires and components **without soldering**. Undern
 
 ---
 
+## Module 3: Digital & Pulse Sensors (`IR Obstacle`, `Sonar HC-SR04`)
+
+### 3.1 `INPUT` vs `OUTPUT` Pins (The Golden Rule)
+- **`OUTPUT` pin** (Mouth): The board **pushes voltage** (`HIGH` = `5V`/`3.3V`, `LOW` = `0V`) using `digitalWrite()` / `analogWrite()`. Used for LEDs, Buzzers, and Sonar `Trig`.
+- **`INPUT` pin** (Ear / Voltmeter): The board **does NOT send voltage**—it passively **reads** whatever voltage a sensor/button puts on the wire using `digitalRead()`, `analogRead()`, or `pulseIn()`.
+- **Safety Rule**: Never wire a sensor's output directly to a board `OUTPUT` pin (`OUTPUT` ↔ `OUTPUT` causes a short-circuit tug-of-war).
+
+### 3.2 `IR Obstacle Sensor` (Digital "Yes / No" Eye)
+- **How it works**: The clear/white LED emits infrared (IR) light; the dark receiver (photodiode) detects reflected light. An onboard comparator chip (`LM393`) compares it to the threshold set by the **blue potentiometer screw** and drives `OUT`.
+- **Golden Pins**:
+  - **UNO**: `VCC → 5V`, `GND → GND`, `OUT → Pin 4`
+  - **ESP32**: `VCC → 3V3`, `GND → GND`, `OUT → GPIO 14`
+- **Active-LOW Logic (#1 Exam Trap)**:
+  - **Obstacle detected** → `digitalRead(irPin) == LOW` (`0`)
+  - **Clear (nothing in front)** → `digitalRead(irPin) == HIGH` (`1`)
+
+### 3.3 `Sonar HC-SR04` (Exact Distance in cm)
+- **How it works**: Like a bat! Arduino sends a `10 µs` pulse on `Trig` (`OUTPUT`), then uses `pulseIn(echoPin, HIGH, 30000)` on `Echo` (`INPUT`) to measure the **round-trip** time in microseconds (`µs`).
+- **Golden Pins**:
+  - **UNO**: `VCC → 5V`, `GND → GND`, `Trig → Pin 5`, `Echo → Pin 6`
+  - **ESP32**: `VCC → VIN` (`5V`), `GND → GND`, `Trig → GPIO 5`, `Echo → GPIO 18` *(ideally with a `1kΩ/2kΩ` voltage divider on `Echo`)*
+- **Formula** (speed of sound $\approx 0.034\text{ cm/µs}$, divided by $2$ for round-trip):
+  $$\text{distance (cm)} = \frac{\text{duration} \times 0.034}{2}$$
+- **Timeout Tip**: Passing `30000` (`30 ms`) to `pulseIn(echoPin, HIGH, 30000)` prevents the code from freezing for 1 second when nothing is in range (returns `0` on timeout).
+
+### সহজ বাংলায় (In Simple Bangla)
+- **`INPUT` বনাম `OUTPUT`**: `OUTPUT` পিন বোর্ড থেকে ভোল্টেজ **পাঠায়**, আর `INPUT` পিন কোনো ভোল্টেজ পাঠায় না—শুধু সেন্সরের ভোল্টেজ **মাপে/শোনে**। সেন্সরের আউটপুট ভুলেও বোর্ডের `OUTPUT` পিনে লাগাবে না।
+- **IR Obstacle Sensor**: সাদা LED আলো ছোড়ে, কালো রিসিভার ফিরে আসা আলো ধরে, আর বোর্ডের চিপ নীল স্ক্রু-এর সাথে মিলিয়ে `OUT` পিনে সিগন্যাল দেয়।
+  - **Active-LOW নিয়ম**: সামনে বাধা **থাকলে `LOW` (`0`)**, আর ফাঁকা **থাকলে `HIGH` (`1`)**। (UNO: `4`, ESP32: `14`)।
+- **Sonar `HC-SR04`**: `Trig` (`OUTPUT`) দিয়ে `10 µs` শব্দ ছোড়ে, আর `Echo` (`INPUT`) দিয়ে `pulseIn()`-এর মাধ্যমে ফিরে আসার মোট সময় মাপে।
+  - সূত্র: **$\text{distance} = (\text{duration} \times 0.034) / 2$** (শব্দ গিয়ে ফিরে আসে বলে `2` দিয়ে ভাগ)। (UNO: `5, 6`, ESP32: `5, 18`, পাওয়ার `5V`/`VIN`)।
+
+---
+
+## Module 4: Analog & Math Sensors (`MQ-2 Gas` Raw ADC + `PPM` Formula)
+
+### 4.1 What Is `MQ-2` & How Does It Detect Gas?
+- **Electronic Nose**: Detects smoke and flammable gases (LPG, methane, CO, alcohol). Has an internal **heater** (needs a warm-up `delay` in `setup()`).
+- **Hardware Reaction**: In clean air, sensor resistance $R_S$ is **high**. When gas/smoke touches it, **$R_S$ drops**, so voltage at `A0` goes **UP** (`analogRead()` goes **UP**!).
+- **Golden Pins**:
+  - **UNO**: `VCC → 5V`, `GND → GND`, `A0 → A0` (`0–1023`, `10-bit`)
+  - **ESP32**: `VCC → VIN` (`5V`), `GND → GND`, `A0 → GPIO 34` (`0–4095`, `12-bit`, **`ADC1`** — safe with WiFi; use `10kΩ/20kΩ` voltage divider if `VCC=5V`).
+
+### 4.2 Two Ways to Code Gas Detection
+1. **Simple Raw Threshold**: Compare `analogRead(mq2Pin)` directly (e.g., `> 400` on UNO, `> 1500` on ESP32) to turn ON LED/Buzzer.
+2. **Class `PPM` Formula (4-Step Pipeline)** using `RL = 10`, `Ro = 20`, `m = -0.263`, `b = 0.42`:
+   - **Step 1 (ADC → Voltage)**: `VRL = sensorValue * (5.0 / 1023.0)` on UNO, or `(3.3 / 4095.0)` on ESP32.
+   - **Step 2 (Voltage → $R_S$)**: $R_S = \left(\frac{5.0 \times R_L}{V_{RL}}\right) - R_L$
+   - **Step 3 (Fresh-Air Ratio)**: $\text{ratio} = R_S / R_0$
+   - **Step 4 (`PPM` from Log-Log Line)**: `ppm = pow(10, ((log10(ratio) - b) / m));`
+   - **Detection Decision**: `if (ppm > 300.0)` → turn ON LED & Buzzer!
+
+### সহজ বাংলায় (In Simple Bangla)
+- **`MQ-2` কীভাবে গ্যাস বোঝে**: এর ভেতরে একটি ছোট হিটার আছে। বাতাসে গ্যাস বা ধোঁয়া এলে এর রোধ ($R_S$) **কমে যায়**, ফলে `A0` পিনে ভোল্টেজ ও `analogRead()`-এর মান **বেড়ে যায়**।
+- **UNO বনাম ESP32**: UNO-তে `10-bit` (`0–1023`, `5.0V`) আর ESP32-তে `12-bit` (`0–4095`, `3.3V`) ব্যবহার করতে হয়—অর্থাৎ `5.0 / 1023.0` বদলে `3.3 / 4095.0` লিখতে হবে।
+- **গ্যাস অ্যালার্ম**: শুধু `ppm` বের করলেই অ্যালার্ম বাজে না—`if (ppm > 300.0)` দিয়ে LED ও Buzzer অন করতে হয়।
+- **পিন**: UNO-তে **`A0`**, আর ESP32-তে **`GPIO 34`** (`ADC1` পিন, যা WiFi চালু থাকলেও কাজ করে)।
+
+---
+
 ## Upcoming Modules (Queued)
 
-- **Module 3**: Digital & Pulse Sensors (`IR Obstacle`, `Sonar HC-SR04`) — *Coming next*
-- **Module 4**: Analog & Math Sensors (`MQ-2 Gas` Raw ADC + `PPM` Formula)
-- **Module 5**: I2C `0.96" OLED` Display + Cross-Board Combined Systems
+- **Module 5**: I2C `0.96" OLED` Display + Cross-Board Combined Systems — *Coming next*
 - **Module 6**: *(Safety Bonus)* `DHT11` + ESP32 WiFi & XAMPP
