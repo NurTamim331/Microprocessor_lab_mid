@@ -27,7 +27,6 @@ void setup() {
   Serial.begin(9600); // Use 115200 if preferred on ESP32
   pinMode(ledPin, OUTPUT);
   pinMode(buzPin, OUTPUT);
-
   Serial.println("MQ-2 warming up...");
   delay(2000); // Class code uses 20000 (20 sec) for full heater warm-up
 }
@@ -53,9 +52,11 @@ void loop() {
     Serial.println("ALERT: Gas / Smoke Detected!");
     digitalWrite(ledPin, HIGH);
     digitalWrite(buzPin, HIGH);
+    //tone(buzpin,1000); in the simulator, tone worked only
   } else {
     digitalWrite(ledPin, LOW);
     digitalWrite(buzPin, LOW);
+    // notone(buzpin) ; in the simulator, notone was used to silent the buzzer
   }
 
   delay(500);
